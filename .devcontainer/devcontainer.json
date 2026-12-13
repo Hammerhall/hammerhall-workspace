@@ -1,0 +1,25 @@
+// Hammerhall Workspace — профиль Dev Containers этого репозитория: открыть образ в редакторе и проверить его.
+// Кузницы держат такой же файл со своими командами; образ один — ghcr.io/hammerhall/workspace-java:25.
+{
+  "name": "Hammerhall Workspace",
+  "image": "ghcr.io/hammerhall/workspace-java:25",
+  // Пользователь образа — dev; на Linux его uid подстраивается под владельца файлов на компьютере.
+  "containerUser": "dev",
+  "remoteUser": "dev",
+  "updateRemoteUserUID": true,
+  // Тома переживают пересоздание контейнера и общие для всех кузниц: вход в Hammerhall и кэш Maven.
+  "mounts": [
+    "source=hammerhall-home,target=/home/dev/.hammerhall,type=volume",
+    "source=hammerhall-m2,target=/home/dev/.m2,type=volume"
+  ],
+  // После создания — версия Java и подсказка, что делать дальше (только читает).
+  "postCreateCommand": "java -version && hammerhall-welcome",
+  "customizations": {
+    "vscode": {
+      "extensions": ["vscjava.vscode-java-pack"]
+    },
+    "jetbrains": {
+      "backend": "IntelliJ"
+    }
+  }
+}
