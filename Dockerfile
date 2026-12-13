@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # Hammerhall Workspace — среда для кузниц: Java 25, git, curl, пользователь dev.
-# База закреплена по digest; новую базу приносит Dependabot пул-реквестом (.github/dependabot.yml).
+# База закреплена по digest; новую базу приносит пакет владельца: digest сверяется с Docker Hub.
 FROM eclipse-temurin:25-jdk-noble@sha256:e1a6ad3d4280bd8c0e501c240b51c85534caf2322a2ae9156fc64ed263f3892f
 
 LABEL org.opencontainers.image.title="Hammerhall Workspace" \
