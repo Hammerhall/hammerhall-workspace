@@ -1,5 +1,5 @@
-# Сборка образа и его тесты — на amd64 и arm64, на каждый пул-реквест и на main.
-# Публикация в реестр — отдельным шагом, позже.
+# Образ: сборка, проверки и тесты — на amd64 и arm64, на каждый пул-реквест и на main.
+# На main после зелёных проверок — выпуск в GHCR: ровно тот образ, что прошёл тесты.
 name: Образ
 
 on:
@@ -13,14 +13,41 @@ permissions:
 
 concurrency:
   group: obraz-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
+  IMAGE: ghcr.io/hammerhall/workspace-java
   CST_VERSION: v1.22.1
+  TRIVY_VERSION: v0.77.0
+  HADOLINT_VERSION: v2.16.1
+  HADOLINT_ASSET: hadolint-linux-x86_64
+  HADOLINT_SHA256: a61d39d96e6567f80066a978f37374116392ebae7024f1e09130eb1c96402244
+  # До этой даты (UTC) находки Trivy только показываются; с неё — останавливают сборку.
+  TRIVY_ENFORCE_FROM: "20261220"
 
 jobs:
+  metka:
+    name: Имя выпуска
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - name: Исходники
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      # Дата — из коммита (UTC), не из часов сборки: перезапуск того же коммита даёт то же имя.
+      - name: Имя выпуска — 25-ГГГГММДД-sha
+        id: tag
+        run: echo "tag=25-$(TZ=UTC git show -s --format=%cd --date=format-local:%Y%m%d HEAD)-$(git rev-parse HEAD | cut -c1-7)" >> "$GITHUB_OUTPUT"
+
   obraz:
     name: Образ ${{ matrix.arch }}
+    # Без needs: обязательные проверки «Образ amd64/arm64» не должны оказаться пропущенными (пропуск GitHub считает зелёным).
+    permissions:
+      contents: read
+      packages: write
     strategy:
       fail-fast: false
       matrix:
@@ -28,19 +55,31 @@ jobs:
           - arch: amd64
             runner: ubuntu-24.04
             cst_sha256: fa35e89512a8978585f76cf41397956d2e3a30c62c2ad3fb857b1597074d14ca
+            trivy_asset: trivy_0.77.0_Linux-64bit.tar.gz
+            trivy_sha256: c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
           - arch: arm64
             runner: ubuntu-24.04-arm
             cst_sha256: 801826ed107222120eb6df8c143b7de752cfebbe3aebfeea576e7098486917c2
+            trivy_asset: trivy_0.77.0_Linux-ARM64.tar.gz
+            trivy_sha256: fd74c0251b136a68532f1cdbe38c3a52c2da1b4f11b0b81f643babfbc36ca595
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - name: Исходники
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
 
+      - name: Проверка Dockerfile (hadolint)
+        if: matrix.arch == 'amd64'
+        run: |
+          curl -fsSL -o hadolint "https://github.com/hadolint/hadolint/releases/download/${HADOLINT_VERSION}/${HADOLINT_ASSET}"
+          echo "${HADOLINT_SHA256}  hadolint" | sha256sum -c -
+          chmod +x hadolint
+          ./hadolint --failure-threshold warning Dockerfile
+
       - name: Собрать образ
-        run: docker build --pull --tag workspace-java:test .
+        run: docker build --pull --provenance=false --sbom=false --tag workspace-java:test .
 
       - name: Поставить container-structure-test (сверка суммы)
         env:
@@ -53,3 +92,61 @@ jobs:
 
       - name: Тесты образа
         run: ./cst test --image workspace-java:test --config tests/image.yaml
+
+      - name: Уязвимости в образе (Trivy)
+        env:
+          ASSET: ${{ matrix.trivy_asset }}
+          SUM: ${{ matrix.trivy_sha256 }}
+        run: |
+          curl -fsSL -o trivy.tar.gz "https://github.com/aquasecurity/trivy/releases/download/${TRIVY_VERSION}/${ASSET}"
+          echo "${SUM}  trivy.tar.gz" | sha256sum -c -
+          mkdir -p "${RUNNER_TEMP}/trivy" && tar -xzf trivy.tar.gz -C "${RUNNER_TEMP}/trivy"
+          if [ "$(date -u +%Y%m%d)" -ge "${TRIVY_ENFORCE_FROM}" ]; then CODE=1; else CODE=0; echo "::warning::Trivy до ${TRIVY_ENFORCE_FROM} только показывает находки"; fi
+          # Пакеты системы образа; jar-файлы JDK не разбираются (уязвимости самого JDK Trivy так не видит, а база Java — сотни МБ).
+          "${RUNNER_TEMP}/trivy/trivy" image --exit-code "${CODE}" --severity HIGH,CRITICAL --ignore-unfixed --scanners vuln --pkg-types os workspace-java:test
+
+      - name: Отправить образ архитектуры в GHCR
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          # Имя выпуска — той же формулой, что в задаче «Имя выпуска».
+          TAG="25-$(TZ=UTC git show -s --format=%cd --date=format-local:%Y%m%d HEAD)-$(git rev-parse HEAD | cut -c1-7)"
+          echo "${TOKEN}" | docker login ghcr.io -u "${ACTOR}" --password-stdin
+          docker tag workspace-java:test "${IMAGE}:${TAG}-${ARCH}"
+          docker push "${IMAGE}:${TAG}-${ARCH}"
+
+  vypusk:
+    name: Выпуск
+    needs: [metka, obraz]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Выпуск из двух архитектур — 25-ГГГГММДД-sha и 25-next
+        id: index
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+          TAG: ${{ needs.metka.outputs.tag }}
+        run: |
+          echo "${TOKEN}" | docker login ghcr.io -u "${ACTOR}" --password-stdin
+          docker buildx imagetools create --tag "${IMAGE}:${TAG}" --tag "${IMAGE}:25-next" "${IMAGE}:${TAG}-amd64" "${IMAGE}:${TAG}-arm64"
+          DIGEST=$(docker buildx imagetools inspect "${IMAGE}:${TAG}" --format '{{json .Manifest}}' | jq -r .digest)
+          if [[ ! "${DIGEST}" =~ ^sha256:[0-9a-f]{64}$ ]]; then echo "::error::digest выпуска не прочитан: ${DIGEST}"; exit 1; fi
+          echo "digest=${DIGEST}" >> "$GITHUB_OUTPUT"
+          echo "Выпуск ${IMAGE}:${TAG} (и 25-next) — ${DIGEST}" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Подпись происхождения
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ghcr.io/hammerhall/workspace-java
+          subject-digest: ${{ steps.index.outputs.digest }}
+          push-to-registry: true

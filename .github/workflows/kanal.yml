@@ -1,0 +1,46 @@
+# Канал 25 — проверенный выпуск, на него смотрят кузницы. Переводится вручную: Actions → «Канал 25» → имя выпуска.
+# Назад — так же, с прежним выпуском. Работающие контейнеры перевод не трогает: новый образ — при пересоздании.
+name: Канал 25
+
+on:
+  workflow_dispatch:
+    inputs:
+      vypusk:
+        description: "Выпуск, например 25-20261213-3b3f0cd"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kanal-25
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/hammerhall/workspace-java
+
+jobs:
+  kanal:
+    name: Перевести канал 25
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Перевести канал 25 на выпуск
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+          V: ${{ inputs.vypusk }}
+        run: |
+          if [[ ! "${V}" =~ ^25-[0-9]{8}-[0-9a-f]{7}$ ]]; then echo "::error::имя выпуска — вида 25-ГГГГММДД-sha"; exit 1; fi
+          echo "${TOKEN}" | docker login ghcr.io -u "${ACTOR}" --password-stdin
+          platforms() { docker buildx imagetools inspect --raw "$1" | jq -r '[.manifests[] | select(.platform.os == "linux") | .digest] | sort | join(" ")'; }
+          WANT=$(platforms "${IMAGE}:${V}")
+          OLD=$(platforms "${IMAGE}:25" 2>/dev/null || echo "нет")
+          docker buildx imagetools create --tag "${IMAGE}:25" "${IMAGE}:${V}"
+          NEW=$(platforms "${IMAGE}:25")
+          if [ "${NEW}" != "${WANT}" ]; then echo "::error::канал 25 не совпал с выпуском ${V}"; exit 1; fi
+          echo "Канал 25 → ${V} (было: ${OLD}; стало: ${NEW})" >> "$GITHUB_STEP_SUMMARY"
