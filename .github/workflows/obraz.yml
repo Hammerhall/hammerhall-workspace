@@ -150,3 +150,38 @@ jobs:
           subject-name: ghcr.io/hammerhall/workspace-java
           subject-digest: ${{ steps.index.outputs.digest }}
           push-to-registry: true
+
+  profil:
+    name: Профиль Dev Containers
+    # Как увидит человек: .devcontainer/ этого репозитория и опубликованный образ :25 из реестра (не образ из этого PR).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      DEVCONTAINERS_CLI_VERSION: "0.92.0"
+      DEVCONTAINERS_CLI_INTEGRITY: "sha512-rk3jJsealrtyrS7gl3tRFamgWHY9NHGxBcrHbszrJtJuT0rpXPaM+/Ko9fc1uJAv+yhq/BODW/OZupCJd7+pCA=="
+    steps:
+      - name: Исходники
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Node для devcontainers/cli
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+
+      - name: Поставить devcontainers/cli (сверка integrity)
+        run: |
+          npm install --prefix "${RUNNER_TEMP}/dc" --no-fund --no-audit --ignore-scripts "@devcontainers/cli@${DEVCONTAINERS_CLI_VERSION}"
+          GOT=$(jq -r '.packages["node_modules/@devcontainers/cli"].integrity' "${RUNNER_TEMP}/dc/package-lock.json")
+          if [ "${GOT}" != "${DEVCONTAINERS_CLI_INTEGRITY}" ]; then echo "::error::integrity @devcontainers/cli не совпала: ${GOT}"; exit 1; fi
+          echo "${RUNNER_TEMP}/dc/node_modules/.bin" >> "$GITHUB_PATH"
+
+      - name: Поднять контейнер по .devcontainer
+        run: devcontainer up --workspace-folder .
+
+      - name: Проверить изнутри — пользователь dev, Java 25, тома
+        run: |
+          # Одинарные кавычки — нарочно: команды выполняются внутри контейнера, не на раннере.
+          # shellcheck disable=SC2016
+          devcontainer exec --workspace-folder . bash -lc 'id -u; test "$(id -un)" = dev; java -version 2>&1 | grep -q "version \"25"; test -d ~/.m2 && test -w ~/.m2 && test -O ~/.hammerhall'

@@ -8,7 +8,7 @@
 * Docker: Docker Desktop (Windows с WSL2, macOS) или Docker Engine (Linux);
 * редактор с поддержкой Dev Containers: VS Code с расширением Dev Containers или IntelliJ IDEA.
 
-Java, git и клиент Hammerhall — уже внутри. Без Docker кузница работает как прежде, с установленной Java 25.
+Java и git — уже внутри; клиент Hammerhall приносит обёртка кузницы. Без Docker кузница работает как прежде, с установленной Java 25.
 
 ## Как это работает
 
@@ -16,6 +16,28 @@ Java, git и клиент Hammerhall — уже внутри. Без Docker ку
 контейнере» скачивает образ (в первый раз — несколько сотен мегабайт, дальше — секунды) и открывает кузницу внутри.
 Подсказка в терминале говорит, что делать дальше: войти (`./hammerhall login`), взять задачу (`./hammerhall pull`),
 отправить решение (`./hammerhall submit`).
+
+## Открыть в редакторе
+
+Нужен только Docker. Java, git и всё остальное — в образе.
+
+**VS Code** с расширением Dev Containers —
+[открыть этот репозиторий в контейнере](https://vscode.dev/redirect?url=vscode://ms-vscode-remote.remote-containers/cloneInVolume?url=https://github.com/Hammerhall/hammerhall-workspace).
+Ссылка клонирует репозиторий в том Docker и открывает его внутри контейнера: папки на диске компьютера не появляется.
+Для кузницы — та же ссылка с адресом кузницы.
+
+**IntelliJ IDEA** — Remote Development → Dev Containers → New Dev Container → From VCS Project → адрес репозитория →
+Build Container and Continue. Для уже склонированной папки — открыть `.devcontainer/devcontainer.json` и в поле
+редактора выбрать Create Dev Container and Mount Sources.
+
+Тома — общие для всех кузниц и переживают пересоздание контейнера:
+
+* `hammerhall-home` → `/home/dev/.hammerhall` — вход в Hammerhall;
+* `hammerhall-m2` → `/home/dev/.m2` — кэш Maven.
+
+Выйти совсем — остановить контейнеры и удалить том входа: `docker volume rm hammerhall-home`.
+
+Профиль этого репозитория — пример: [`.devcontainer/devcontainer.json`](.devcontainer/devcontainer.json).
 
 ## Что в образе
 
@@ -40,6 +62,8 @@ Java, git и клиент Hammerhall — уже внутри. Без Docker ку
   пользователь и права, кириллица в пути, пустая папка входа;
 * Trivy ищет в образе уязвимости HIGH и CRITICAL, для которых уже есть исправления. До 20.12.2026 находки только
   показываются; с 20.12.2026 они останавливают сборку.
+* профиль Dev Containers: контейнер поднимается по `.devcontainer/` из опубликованного образа `:25`; внутри —
+  пользователь `dev`, Java 25 и тома.
 
 Программы проверок скачиваются по закреплённой версии и сверяются по контрольной сумме.
 
