@@ -1,0 +1,55 @@
+# Сборка образа и его тесты — на amd64 и arm64, на каждый пул-реквест и на main.
+# Публикация в реестр — отдельным шагом, позже.
+name: Образ
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: obraz-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CST_VERSION: v1.22.1
+
+jobs:
+  obraz:
+    name: Образ ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+            cst_sha256: fa35e89512a8978585f76cf41397956d2e3a30c62c2ad3fb857b1597074d14ca
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            cst_sha256: 801826ed107222120eb6df8c143b7de752cfebbe3aebfeea576e7098486917c2
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - name: Исходники
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Собрать образ
+        run: docker build --pull --tag workspace-java:test .
+
+      - name: Поставить container-structure-test (сверка суммы)
+        env:
+          ARCH: ${{ matrix.arch }}
+          SUM: ${{ matrix.cst_sha256 }}
+        run: |
+          curl -fsSL -o cst "https://github.com/GoogleContainerTools/container-structure-test/releases/download/${CST_VERSION}/container-structure-test-linux-${ARCH}"
+          echo "${SUM}  cst" | sha256sum -c -
+          chmod +x cst
+
+      - name: Тесты образа
+        run: ./cst test --image workspace-java:test --config tests/image.yaml

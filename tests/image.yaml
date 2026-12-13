@@ -1,0 +1,65 @@
+# Тесты образа (container-structure-test). Запуск: container-structure-test test --image <образ> --config tests/image.yaml
+schemaVersion: 2.0.0
+
+commandTests:
+  - name: java 25
+    command: bash
+    args: ["-c", "java -version 2>&1"]
+    expectedOutput: ['version "25']
+  - name: javac 25
+    command: bash
+    args: ["-c", "javac -version 2>&1"]
+    expectedOutput: ["javac 25"]
+  - name: git, curl, unzip, sha256sum на месте
+    command: bash
+    args: ["-c", "git --version && curl --version && unzip -v && sha256sum --version"]
+    exitCode: 0
+  - name: пользователь dev, uid 1000, не root
+    command: id
+    expectedOutput: ['uid=1000\(dev\) gid=1000\(dev\)']
+  - name: sudo нет
+    command: bash
+    args: ["-c", "command -v sudo || echo нет"]
+    expectedOutput: ["(?m)^нет$"]
+  - name: кириллица в пути и в выводе
+    command: bash
+    args: ["-c", "d=$(mktemp -d)/Задачи && mkdir -p \"$d\" && printf 'class Привет { public static void main(String[] a) { System.out.println(\"привет из Java\"); } }' > \"$d/Привет.java\" && java \"$d/Привет.java\""]
+    expectedOutput: ["привет из Java"]
+  - name: папка входа пуста — ключей в образе нет
+    command: bash
+    args: ["-c", "find /home/dev/.hammerhall -mindepth 1 | wc -l"]
+    expectedOutput: ["(?m)^0$"]
+  - name: приветствие вне кузницы
+    command: bash
+    args: ["-c", "cd /tmp && hammerhall-welcome"]
+    expectedOutput: ["Hammerhall Workspace", "нет кузницы"]
+
+fileExistenceTests:
+  - name: папка входа — только для dev
+    path: /home/dev/.hammerhall
+    shouldExist: true
+    permissions: "drwx------"
+    uid: 1000
+    gid: 1000
+  - name: кэш Maven принадлежит dev
+    path: /home/dev/.m2
+    shouldExist: true
+    uid: 1000
+    gid: 1000
+  - name: файла входа нет
+    path: /home/dev/.hammerhall/credentials
+    shouldExist: false
+  - name: приветствие исполняемое
+    path: /usr/local/bin/hammerhall-welcome
+    shouldExist: true
+    isExecutableBy: any
+
+metadataTest:
+  user: dev
+  workdir: /home/dev
+  envVars:
+    - key: LANG
+      value: C.UTF-8
+  labels:
+    - key: org.opencontainers.image.source
+      value: https://github.com/Hammerhall/hammerhall-workspace

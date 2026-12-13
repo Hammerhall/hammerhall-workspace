@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Подсказка при открытии кузницы в контейнере: что сделать дальше.
+# Ничего не меняет и не читает ключ — только смотрит, есть ли файл входа.
+set -u
+
+echo "Hammerhall Workspace · $(java -version 2>&1 | head -n 1)"
+if [ -f .hammerhall/forge ] && [ -f ./hammerhall ]; then
+    if [ -s "$HOME/.hammerhall/credentials" ]; then
+        echo "Вход выполнен. Задача — ./hammerhall pull <код>, решение — ./hammerhall submit <файл>."
+    else
+        echo "Дальше — вход: ./hammerhall login"
+    fi
+else
+    echo "В этой папке нет кузницы Hammerhall (.hammerhall/forge)."
+fi
