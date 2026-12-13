@@ -1,4 +1,5 @@
 # Тесты образа (container-structure-test). Запуск: container-structure-test test --image <образ> --config tests/image.yaml
+# В командах — без $: container-structure-test сам подставляет переменные окружения, и $d станет пустой строкой.
 schemaVersion: 2.0.0
 
 commandTests:
@@ -23,7 +24,7 @@ commandTests:
     expectedOutput: ["(?m)^нет$"]
   - name: кириллица в пути и в выводе
     command: bash
-    args: ["-c", "d=$(mktemp -d)/Задачи && mkdir -p \"$d\" && printf 'class Привет { public static void main(String[] a) { System.out.println(\"привет из Java\"); } }' > \"$d/Привет.java\" && java \"$d/Привет.java\""]
+    args: ["-c", "mkdir -p /tmp/Задачи && printf 'class Привет { public static void main(String[] a) { System.out.println(\"привет из Java\"); } }' > /tmp/Задачи/Привет.java && java /tmp/Задачи/Привет.java"]
     expectedOutput: ["привет из Java"]
   - name: папка входа пуста — ключей в образе нет
     command: bash
