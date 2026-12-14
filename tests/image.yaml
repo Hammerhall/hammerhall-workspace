@@ -34,6 +34,18 @@ commandTests:
     command: bash
     args: ["-c", "cd /tmp && hammerhall-welcome"]
     expectedOutput: ["Hammerhall Workspace", "нет кузницы"]
+  - name: JDK для IDE — /usr/lib/jvm/temurin-25 ведёт в /opt/java/openjdk
+    command: readlink
+    args: ["-f", "/usr/lib/jvm/temurin-25"]
+    expectedOutput: ["(?m)^/opt/java/openjdk$"]
+  - name: JDK для IDE — ~/.jdks/temurin-25 ведёт в /opt/java/openjdk
+    command: readlink
+    args: ["-f", "/home/dev/.jdks/temurin-25"]
+    expectedOutput: ["(?m)^/opt/java/openjdk$"]
+  - name: java 25 через ссылки для IDE
+    command: bash
+    args: ["-c", "/usr/lib/jvm/temurin-25/bin/java -version 2>&1 && /home/dev/.jdks/temurin-25/bin/java -version 2>&1"]
+    expectedOutput: ['version "25']
 
 fileExistenceTests:
   - name: папка входа — только для dev
@@ -54,6 +66,12 @@ fileExistenceTests:
     path: /usr/local/bin/hammerhall-welcome
     shouldExist: true
     isExecutableBy: any
+  - name: папка JDK для IDE принадлежит dev
+    path: /home/dev/.jdks
+    shouldExist: true
+    permissions: "drwxr-xr-x"
+    uid: 1000
+    gid: 1000
 
 metadataTest:
   user: dev
@@ -61,6 +79,8 @@ metadataTest:
   envVars:
     - key: LANG
       value: C.UTF-8
+    - key: JAVA_HOME
+      value: /opt/java/openjdk
   labels:
     - key: org.opencontainers.image.source
       value: https://github.com/Hammerhall/hammerhall-workspace

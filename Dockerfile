@@ -19,12 +19,19 @@ RUN apt-get update \
 
 # В Ubuntu 24.04 уже есть пользователь ubuntu с uid 1000. Он убирается, и uid 1000 получает dev:
 # так совпадают права на файлы, подключённые с компьютера.
+# JDK — ещё и там, где его ищут IDE (IntelliJ IDEA, VS Code): /usr/lib/jvm/temurin-25 и ~/.jdks/temurin-25;
+# JAVA_HOME — по-прежнему /opt/java/openjdk.
 RUN if id ubuntu > /dev/null 2>&1; then userdel ubuntu && rm -rf /home/ubuntu; fi \
  && if getent group ubuntu > /dev/null; then groupdel ubuntu; fi \
  && groupadd --gid 1000 dev \
  && useradd --uid 1000 --gid 1000 --create-home --shell /bin/bash dev \
  && install -d -m 700 -o dev -g dev /home/dev/.hammerhall \
- && install -d -m 755 -o dev -g dev /home/dev/.m2
+ && install -d -m 755 -o dev -g dev /home/dev/.m2 \
+ && install -d -m 755 -o dev -g dev /home/dev/.jdks \
+ && ln -s /opt/java/openjdk /home/dev/.jdks/temurin-25 \
+ && chown -h dev:dev /home/dev/.jdks/temurin-25 \
+ && install -d -m 755 /usr/lib/jvm \
+ && ln -s /opt/java/openjdk /usr/lib/jvm/temurin-25
 
 COPY --chmod=755 hammerhall-welcome /usr/local/bin/hammerhall-welcome
 
