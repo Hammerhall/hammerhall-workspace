@@ -11,9 +11,11 @@ LABEL org.opencontainers.image.title="Hammerhall Workspace" \
 ENV LANG=C.UTF-8 \
     LC_ALL=C.UTF-8
 
-# Версии пакетов не закреплены: исправления безопасности приходят с пересборкой.
+# Версии пакетов не закреплены, пакеты базы обновляются при каждой сборке: исправления безопасности Ubuntu
+# приходят с пересборкой, не дожидаясь новой базы на Docker Hub.
 # hadolint ignore=DL3008
 RUN apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y \
  && apt-get install -y --no-install-recommends ca-certificates curl git unzip \
  && rm -rf /var/lib/apt/lists/*
 
