@@ -42,6 +42,7 @@ Build Container and Continue. Для уже склонированной пап�
 ## Что в образе
 
 * Eclipse Temurin 25 (JDK) на Ubuntu 24.04, база закреплена по digest;
+* JDK виден IDE в стандартных местах: `/usr/lib/jvm/temurin-25` и `~/.jdks/temurin-25` ведут в `/opt/java/openjdk` (`JAVA_HOME`);
 * git, curl, unzip, проверка контрольных сумм;
 * пользователь `dev` (uid 1000) без прав администратора;
 * UTF-8 по умолчанию;
