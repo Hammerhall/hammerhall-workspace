@@ -26,6 +26,8 @@ Java и git — уже внутри; клиент Hammerhall приносит о
 **VS Code** с расширением Dev Containers —
 [открыть этот репозиторий в контейнере](https://vscode.dev/redirect?url=vscode://ms-vscode-remote.remote-containers/cloneInVolume?url=https://github.com/Hammerhall/hammerhall-workspace).
 Ссылка клонирует репозиторий в том Docker и открывает его внутри контейнера: папки на диске компьютера не появляется.
+Профилей у репозитория два, VS Code спросит, какой открыть: «Hammerhall Workspace» — сам образ, «Hammerhall Hub» —
+все открытые кузницы сразу (раздел ниже).
 Для кузницы — та же ссылка с адресом кузницы.
 
 **IntelliJ IDEA** — Remote Development → Dev Containers → New Dev Container → From VCS Project → адрес репозитория →
@@ -53,7 +55,57 @@ Build Container and Continue. Для уже склонированной пап�
 
 Выйти совсем — остановить контейнеры и удалить том входа: `docker volume rm hammerhall-home`.
 
-Профиль этого репозитория — пример: [`.devcontainer/devcontainer.json`](.devcontainer/devcontainer.json).
+Профили этого репозитория: образ — [`.devcontainer/devcontainer.json`](.devcontainer/devcontainer.json), все
+кузницы — [`.devcontainer/hub/devcontainer.json`](.devcontainer/hub/devcontainer.json).
+
+## Все кузницы в одном контейнере — «Hammerhall Hub»
+
+Второй профиль этого репозитория — «Hammerhall Hub»: при создании контейнера он кладёт рядом открытые кузницы и
+раскладывает их так же, как на hammerhall.io — по цехам; литейные, когда появятся, — по сериям. Имена папок — те же, что
+в адресах сайта и в клиенте `hammerhall`:
+
+```text
+workshops/
+  flow/stream-forge/
+  spring/spring-web-forge/
+foundries/
+  <серия>/<литейная>/
+```
+
+Профиль кузницы — одна кузня в своём контейнере — остаётся как был.
+
+**VS Code** —
+[открыть этот репозиторий в контейнере](https://vscode.dev/redirect?url=vscode://ms-vscode-remote.remote-containers/cloneInVolume?url=https://github.com/Hammerhall/hammerhall-workspace)
+и на вопрос о профиле выбрать «Hammerhall Hub». Когда контейнер готов — File → Open Workspace from File… →
+`hammerhall.code-workspace`: папка на кузню, подписи вида «Spring · Spring Web Forge».
+
+**IntelliJ IDEA** — Remote Development → Dev Containers → New Dev Container → From VCS Project → адрес этого
+репозитория, путь к профилю — `.devcontainer/hub/devcontainer.json` → Build Container and Continue. Проект —
+корень репозитория, кузни — его модули Maven.
+
+Что происходит при создании контейнера (`.devcontainer/hub/prepare.sh`):
+
+* проекты из списка [`.devcontainer/hub/repos.txt`](.devcontainer/hub/repos.txt) клонируются по своим путям; уже
+  лежащий проект не трогается — ни `pull`, ни `reset`, работа в нём остаётся как есть;
+* в каждом — его же подготовка из его профиля: клиент, плагины Maven, сборка;
+* `pom.xml` в корне (сборщик для IntelliJ IDEA), `hammerhall.code-workspace` (для VS Code) и `.idea/misc.xml` (JDK 25
+  и Maven) пишет скрипт; они, как и сами проекты, — в `.gitignore`.
+
+В хабе — только кузни на чистой Java. Кузни, которым нужна база или брокер сообщений, открываются своим профилем.
+
+Один проект не склонировался (нет сети) или не собрался — остальные готовятся дальше, в конце скрипт перечисляет,
+что не готово, и редактор сообщает об ошибке команды после создания. Повторить можно в терминале контейнера:
+
+```bash
+bash .devcontainer/hub/prepare.sh
+```
+
+Повтор дотягивает недостающие проекты и ничего не меняет в уже лежащих. Лишний — убрать строку из списка и запустить
+ещё раз (его папку скрипт не удаляет — это руками).
+
+Задачи и сдача — из папки кузни: `cd workshops/<цех>/<кузня>`, затем `./hammerhall login` (один раз на все кузни —
+вход лежит в томе `hammerhall-home`), `./hammerhall pull <код>`, `./hammerhall submit <файл>`. Сборка — тоже из папки
+кузни, её обёрткой: `./mvnw compile`.
 
 ## Что в образе
 
@@ -81,7 +133,9 @@ Build Container and Continue. Для уже склонированной пап�
 * Trivy ищет в образе уязвимости HIGH и CRITICAL, для которых уже есть исправления. До 20.12.2026 находки только
   показываются; с 20.12.2026 они останавливают сборку.
 * профиль Dev Containers: контейнер поднимается по `.devcontainer/` из опубликованного образа `:25`; внутри —
-  пользователь `dev`, Java 25 и тома.
+  пользователь `dev`, Java 25 и тома;
+* профиль «Hammerhall Hub»: контейнер поднимается по `.devcontainer/hub/`; кузни из списка лежат по своим путям и
+  собираются своей обёрткой, повторный запуск подготовки ничего не меняет.
 
 Программы проверок скачиваются по закреплённой версии и сверяются по контрольной сумме.
 
