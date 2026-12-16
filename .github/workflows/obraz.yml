@@ -185,3 +185,57 @@ jobs:
           # Одинарные кавычки — нарочно: команды выполняются внутри контейнера, не на раннере.
           # shellcheck disable=SC2016
           devcontainer exec --workspace-folder . bash -lc 'id -u; test "$(id -un)" = dev; java -version 2>&1 | grep -q "version \"25"; test -d ~/.m2 && test -w ~/.m2 && test -O ~/.hammerhall'
+
+  profil-kuznicy:
+    name: Профиль «Кузницы Hammerhall»
+    # Второй профиль — все открытые кузницы в одном контейнере: .devcontainer/kuznicy/ этого репозитория и опубликованный
+    # образ :25 из реестра, как у профиля выше. Кузницы клонируются из открытых репозиториев — по сети, как у человека.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      DEVCONTAINERS_CLI_VERSION: "0.92.0"
+      DEVCONTAINERS_CLI_INTEGRITY: "sha512-rk3jJsealrtyrS7gl3tRFamgWHY9NHGxBcrHbszrJtJuT0rpXPaM+/Ko9fc1uJAv+yhq/BODW/OZupCJd7+pCA=="
+      CONFIG: .devcontainer/kuznicy/devcontainer.json
+    steps:
+      - name: Исходники
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Скрипт подготовки (shellcheck)
+        run: shellcheck .devcontainer/kuznicy/podgotovka.sh
+
+      - name: Node для devcontainers/cli
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+
+      - name: Поставить devcontainers/cli (сверка integrity)
+        run: |
+          npm install --prefix "${RUNNER_TEMP}/dc" --no-fund --no-audit --ignore-scripts "@devcontainers/cli@${DEVCONTAINERS_CLI_VERSION}"
+          GOT=$(jq -r '.packages["node_modules/@devcontainers/cli"].integrity' "${RUNNER_TEMP}/dc/package-lock.json")
+          if [ "${GOT}" != "${DEVCONTAINERS_CLI_INTEGRITY}" ]; then echo "::error::integrity @devcontainers/cli не совпала: ${GOT}"; exit 1; fi
+          echo "${RUNNER_TEMP}/dc/node_modules/.bin" >> "$GITHUB_PATH"
+
+      # Подготовка кузниц — postCreateCommand профиля: не склонировалась или не собралась хоть одна — up красный.
+      - name: Поднять контейнер по .devcontainer/kuznicy
+        run: devcontainer up --workspace-folder . --config "${CONFIG}"
+
+      - name: Проверить изнутри — кузницы на месте и собираются, повтор подготовки ничего не меняет
+        run: |
+          # Одинарные кавычки — нарочно: команды выполняются внутри контейнера, не на раннере.
+          # shellcheck disable=SC2016
+          devcontainer exec --workspace-folder . --config "${CONFIG}" bash -lc '
+            set -euo pipefail
+            test "$(id -un)" = dev
+            for d in project-stream-forge project-spring-web-forge; do test -d "kuznicy/$d/.git" && test -f "kuznicy/$d/pom.xml"; done
+            grep -q "<module>kuznicy/project-stream-forge</module>" pom.xml
+            grep -q "<module>kuznicy/project-spring-web-forge</module>" pom.xml
+            (cd kuznicy/project-stream-forge && ./mvnw -B -q compile)
+            snap() { sha256sum pom.xml kuznicy.code-workspace .idea/misc.xml; for d in kuznicy/*/; do git -C "$d" rev-parse HEAD; git -C "$d" status --porcelain; done; }
+            before=$(snap)
+            bash .devcontainer/kuznicy/podgotovka.sh > /dev/null
+            after=$(snap)
+            if [ "$before" != "$after" ]; then echo "повтор подготовки изменил файлы:"; diff <(echo "$before") <(echo "$after") || true; exit 1; fi
+            if [ -n "$(git status --porcelain)" ]; then echo "в репозитории после подготовки — лишнее:"; git status --porcelain; exit 1; fi
+            echo "кузницы на месте, повтор — 0 изменений"'

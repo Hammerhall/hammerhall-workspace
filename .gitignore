@@ -1,0 +1,7 @@
+# Профиль «Кузницы Hammerhall» (.devcontainer/kuznicy/): склонированные кузницы и файлы, которые пишет
+# podgotovka.sh, — у каждого свои и в git не идут.
+/kuznicy/
+/pom.xml
+/kuznicy.code-workspace
+# Файлы IDE — личные: хаб кладёт .idea/misc.xml при первом открытии, дальше его ведёт IntelliJ IDEA.
+/.idea/

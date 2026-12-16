@@ -1,0 +1,6 @@
+# Кузницы этого контейнера: папка в kuznicy/ и адрес открытого репозитория — через пробел.
+# Лишнюю строку можно убрать или закомментировать и запустить ещё раз:
+#   bash .devcontainer/kuznicy/podgotovka.sh
+# Уже склонированную кузницу скрипт не трогает и не удаляет — её папку удаляют руками.
+project-stream-forge https://github.com/Hammerhall/project-stream-forge
+project-spring-web-forge https://github.com/Hammerhall/project-spring-web-forge
