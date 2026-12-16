@@ -1,0 +1,8 @@
+# Профиль «Hammerhall Hub» (.devcontainer/hub/): склонированные кузницы и литейные и файлы, которые пишет
+# prepare.sh, — у каждого свои и в git не идут.
+/workshops/
+/foundries/
+/pom.xml
+/hammerhall.code-workspace
+# Файлы IDE — личные: хаб кладёт .idea/misc.xml при первом открытии, дальше его ведёт IntelliJ IDEA.
+/.idea/
