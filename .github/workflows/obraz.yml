@@ -230,11 +230,20 @@ jobs:
             set -euo pipefail
             git config --global --add safe.directory "$PWD"
             test "$(id -un)" = dev
-            for d in workshops/flow/stream-forge workshops/spring/spring-web-forge; do test -d "$d/.git" && test -f "$d/pom.xml"; done
-            grep -q "<module>workshops/flow/stream-forge</module>" pom.xml
-            grep -q "<module>workshops/spring/spring-web-forge</module>" pom.xml
+            for d in $(grep -oE "^(workshops|foundries)/[^ ]+" .devcontainer/hub/repos.txt); do
+              test -d "$d/.git" && test -f "$d/pom.xml"
+              grep -q "<module>$d</module>" pom.xml
+              # Папка и проект Maven — одно имя: иначе IntelliJ IDEA показывает второе в скобках.
+              grep -m 1 "<artifactId>" "$d/pom.xml" | grep -q "<artifactId>$(basename "$d")</artifactId>"
+            done
             grep -q "Spring · Spring Web Forge" hammerhall.code-workspace
-            (cd workshops/flow/stream-forge && ./mvnw -B -q compile)
+            (cd workshops/flow/project-stream-forge && ./mvnw -B -q compile)
+            # Прежнее короткое имя: папка переименована, правка внутри цела, второго клона нет.
+            mv workshops/flow/project-stream-forge workshops/flow/stream-forge
+            echo "моя правка" > workshops/flow/stream-forge/moya-pravka.txt
+            bash .devcontainer/hub/prepare.sh > /dev/null
+            test -f workshops/flow/project-stream-forge/moya-pravka.txt && test ! -e workshops/flow/stream-forge
+            rm workshops/flow/project-stream-forge/moya-pravka.txt
             snap() { sha256sum pom.xml hammerhall.code-workspace .idea/misc.xml; for d in workshops/*/*/; do git -C "$d" rev-parse HEAD; git -C "$d" status --porcelain; done; }
             before=$(snap)
             bash .devcontainer/hub/prepare.sh > /dev/null

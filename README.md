@@ -61,13 +61,15 @@ Build Container and Continue. Для уже склонированной пап�
 ## Все кузницы в одном контейнере — «Hammerhall Hub»
 
 Второй профиль этого репозитория — «Hammerhall Hub»: при создании контейнера он кладёт рядом открытые кузницы и
-раскладывает их так же, как на hammerhall.io — по цехам; литейные, когда появятся, — по сериям. Имена папок — те же, что
-в адресах сайта и в клиенте `hammerhall`:
+раскладывает их так же, как на hammerhall.io — по цехам; литейные, когда появятся, — по сериям. Папка кузни зовётся так же,
+как её проект на GitHub и в Maven, — в дереве проекта одно имя, без второго в скобках:
 
 ```text
 workshops/
-  flow/stream-forge/
-  spring/spring-web-forge/
+  flow/project-stream-forge/
+  spring/project-spring-context-forge/
+  spring/project-spring-web-forge/
+  agents/project-agent-harness-forge/
 foundries/
   <серия>/<литейная>/
 ```
@@ -86,7 +88,8 @@ foundries/
 Что происходит при создании контейнера (`.devcontainer/hub/prepare.sh`):
 
 * проекты из списка [`.devcontainer/hub/repos.txt`](.devcontainer/hub/repos.txt) клонируются по своим путям; уже
-  лежащий проект не трогается — ни `pull`, ни `reset`, работа в нём остаётся как есть;
+  лежащий проект не трогается — ни `pull`, ни `reset`, работа в нём остаётся как есть. Папка с прежним коротким именем
+  (`stream-forge`) только переименовывается в `project-stream-forge`;
 * в каждом — его же подготовка из его профиля: клиент, плагины Maven, сборка;
 * `pom.xml` в корне (сборщик для IntelliJ IDEA), `hammerhall.code-workspace` (для VS Code) и `.idea/misc.xml` (JDK 25
   и Maven) пишет скрипт; они, как и сами проекты, — в `.gitignore`.
