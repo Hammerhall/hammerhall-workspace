@@ -1,12 +1,15 @@
 # Что лежит в контейнере «Hammerhall Hub»: путь и адрес открытого репозитория — через пробел.
 #
-# Раскладка — как на hammerhall.io, имена — те же, что в адресах сайта и в клиенте hammerhall:
-#   workshops/<цех>/<кузня>         цеха и их кузни: flow, spring … / stream-forge, spring-web-forge …
+# Раскладка — как на hammerhall.io: по цехам. Папка кузни зовётся так же, как её проект на GitHub и в Maven,
+# (project-stream-forge): тогда IntelliJ IDEA показывает одно имя, без второго в скобках.
+#   workshops/<цех>/<проект кузни>  цеха и их кузни: flow, spring, agents / project-stream-forge …
 #   foundries/<серия>/<литейная>    литейные по сериям — когда появятся
 #
 # Здесь только кузни на чистой Java. Кузни, которым нужна база или брокер сообщений, открываются своим профилем.
 # Лишнюю строку можно убрать или закомментировать и запустить ещё раз:
 #   bash .devcontainer/hub/prepare.sh
 # Уже лежащий проект скрипт не трогает и не удаляет — его папку удаляют руками.
-workshops/flow/stream-forge https://github.com/Hammerhall/project-stream-forge
-workshops/spring/spring-web-forge https://github.com/Hammerhall/project-spring-web-forge
+workshops/flow/project-stream-forge https://github.com/Hammerhall/project-stream-forge
+workshops/spring/project-spring-context-forge https://github.com/Hammerhall/project-spring-context-forge
+workshops/spring/project-spring-web-forge https://github.com/Hammerhall/project-spring-web-forge
+workshops/agents/project-agent-harness-forge https://github.com/Hammerhall/project-agent-harness-forge

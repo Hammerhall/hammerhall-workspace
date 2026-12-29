@@ -7,6 +7,8 @@
 # 1. Проекты — по списку repos.txt: путь (workshops/<цех>/<кузня> или foundries/<серия>/<литейная>) и адрес открытого
 #    репозитория. Папки нет — git clone; клон идёт во временную папку и только потом получает настоящее имя: оборванный
 #    клон не выдаёт себя за проект. Папка уже есть — скрипт её не трогает: ни pull, ни reset, работа остаётся как есть.
+#    Папка кузни с прежним коротким именем (до 30.12.2026: stream-forge) получает нынешнее — project-stream-forge:
+#    только переименование, содержимое и git внутри прежние.
 # 2. В каждом проекте — его же подготовка: postCreateCommand из его профиля .devcontainer/devcontainer.json (клиент,
 #    плагины Maven, сборка). Подсказку «что дальше» скрипт показывает один раз, в конце.
 # 3. На все проекты сразу: сборщик Maven pom.xml (IntelliJ IDEA видит их одним проектом) и hammerhall.code-workspace
@@ -25,8 +27,20 @@ cd "$ROOT" || exit 1
 # Проект без своего профиля — только сборка своей обёрткой.
 FALLBACK_PREP='./mvnw -B -q compile'
 
-# «spring-web-forge» → «Spring Web Forge»: подпись папки в VS Code.
-title() { printf '%s' "$1" | sed -E 's/(^|-)([a-z])/\1\u\2/g; s/-/ /g'; }
+# «project-spring-web-forge» → «Spring Web Forge»: подпись папки в VS Code.
+title() { printf '%s' "${1#project-}" | sed -E 's/(^|-)([a-z])/\1\u\2/g; s/-/ /g'; }
+
+# Та же кузня под прежним коротким именем: рядом, без «project-», и склонирована с того же адреса.
+former_of() {
+    local dir base old
+    dir="$(dirname "$1")"
+    base="$(basename "$1")"
+    [ "${base#project-}" != "$base" ] || return 1
+    old="$dir/${base#project-}"
+    [ -d "$ROOT/$old/.git" ] || return 1
+    [ "$(git config --file "$ROOT/$old/.git/config" --get remote.origin.url)" = "$2" ] || return 1
+    printf '%s' "$old"
+}
 
 # Команда подготовки из профиля проекта: строка "postCreateCommand": "…" (так её пишет профиль кузниц).
 # Подсказка в конце команды отрезается — она будет одна на все проекты.
@@ -85,6 +99,9 @@ for i in "${!paths[@]}"; do
     path="${paths[$i]}"
     url="${urls[$i]}"
     echo "=== $path ==="
+    if [ ! -e "$ROOT/$path" ] && old="$(former_of "$path" "$url")" && mv "$ROOT/$old" "$ROOT/$path"; then
+        echo "  папка переименована: $old → $(basename "$path"), содержимое прежнее"
+    fi
     if [ -e "$ROOT/$path" ]; then
         echo "  уже есть — не трогаю (ни pull, ни reset)"
     else
@@ -144,7 +161,7 @@ write_if_changed "$ROOT/pom.xml" <<EOF
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
     <groupId>io.hammerhall</groupId>
-    <artifactId>hammerhall-hub</artifactId>
+    <artifactId>hammerhall-workspace</artifactId>
     <version>1</version>
     <packaging>pom</packaging>
     <name>Hammerhall Hub</name>
