@@ -4,5 +4,6 @@
 /foundries/
 /pom.xml
 /hammerhall.code-workspace
-# Файлы IDE — личные: хаб кладёт .idea/misc.xml при первом открытии, дальше его ведёт IntelliJ IDEA.
-/.idea/
+# Файлы IDE — личные, кроме одного: misc.xml (JDK 25 и Maven) IntelliJ IDEA должна увидеть, как только открыла проект.
+/.idea/*
+!/.idea/misc.xml
