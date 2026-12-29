@@ -9,23 +9,21 @@
 #    клон не выдаёт себя за проект. Папка уже есть — скрипт её не трогает: ни pull, ни reset, работа остаётся как есть.
 #    Папка кузни с прежним коротким именем (до 30.12.2026: stream-forge) получает нынешнее — project-stream-forge:
 #    только переименование, содержимое и git внутри прежние.
-# 2. В каждом проекте — его же подготовка: postCreateCommand из его профиля .devcontainer/devcontainer.json (клиент,
-#    плагины Maven, сборка). Подсказку «что дальше» скрипт показывает один раз, в конце.
-# 3. На все проекты сразу: сборщик Maven pom.xml (IntelliJ IDEA видит их одним проектом) и hammerhall.code-workspace
-#    (VS Code — папка на проект, «Spring · Spring Web Forge») переписываются, только если содержимое изменилось;
-#    .idea/misc.xml (JDK 25 и Maven для IntelliJ) кладётся, только если его ещё нет — дальше файл ведёт IntelliJ.
-#    Всё это и сами проекты — в .gitignore репозитория: повторный запуск ничего в git не меняет.
+# 2. На все проекты сразу: сборщик Maven pom.xml (IntelliJ IDEA видит их одним проектом) и hammerhall.code-workspace
+#    (VS Code — папка на проект, «Spring · Spring Web Forge») переписываются, только если содержимое изменилось.
+#    Они и сами проекты — в .gitignore репозитория: повторный запуск ничего в git не меняет.
 #
-# Один проект не склонировался или не собрался — остальные идут дальше; в конце сводка и код 1,
-# чтобы редактор показал, что не всё готово. Ключей и токенов скрипт не читает и не пишет.
+# Здесь ничего не собирается: человек ещё не выбрал, с какой кузни начнёт, а сборка всех — лишнее ожидание. Зависимости
+# приходят, когда кузня понадобилась: их тянет IntelliJ IDEA или ./mvnw, клиент — первый запуск ./hammerhall.
+# JDK 25 и Maven для IntelliJ IDEA — в файле настроек проекта из этого репозитория: он на месте с самого начала.
+#
+# Один проект не склонировался — остальные идут дальше; в конце сводка и код 1, чтобы редактор показал, что не всё
+# готово. Ключей и токенов скрипт не читает и не пишет.
 set -u
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 LIST="$ROOT/.devcontainer/hub/repos.txt"
 cd "$ROOT" || exit 1
-
-# Проект без своего профиля — только сборка своей обёрткой.
-FALLBACK_PREP='./mvnw -B -q compile'
 
 # «project-spring-web-forge» → «Spring Web Forge»: подпись папки в VS Code.
 title() { printf '%s' "${1#project-}" | sed -E 's/(^|-)([a-z])/\1\u\2/g; s/-/ /g'; }
@@ -40,21 +38,6 @@ former_of() {
     [ -d "$ROOT/$old/.git" ] || return 1
     [ "$(git config --file "$ROOT/$old/.git/config" --get remote.origin.url)" = "$2" ] || return 1
     printf '%s' "$old"
-}
-
-# Команда подготовки из профиля проекта: строка "postCreateCommand": "…" (так её пишет профиль кузниц).
-# Подсказка в конце команды отрезается — она будет одна на все проекты.
-prep_of() {
-    local file="$1/.devcontainer/devcontainer.json" line
-    [ -f "$file" ] || return 1
-    line="$(grep -m 1 -E '^[[:space:]]*"postCreateCommand"[[:space:]]*:[[:space:]]*"' "$file")" || return 1
-    line="${line#*:}"
-    line="$(printf '%s' "$line" | sed -E 's/^[[:space:]]*"//; s/"[[:space:]]*,?[[:space:]]*$//')"
-    line="${line//\\\"/\"}"
-    line="${line//\\\\/\\}"
-    line="$(printf '%s' "$line" | sed -E 's/[[:space:]]*&&[[:space:]]*hammerhall-welcome[[:space:]]*$//')"
-    [ -n "$line" ] || return 1
-    printf '%s' "$line"
 }
 
 # Записать файл, только если содержимое другое: повтор не трогает даже время изменения.
@@ -118,16 +101,7 @@ for i in "${!paths[@]}"; do
             continue
         fi
     fi
-    if ! prep="$(prep_of "$ROOT/$path")"; then
-        echo "  ⚠ в проекте нет профиля с postCreateCommand — только сборка"
-        prep="$FALLBACK_PREP"
-    fi
-    echo "  подготовка: $prep"
-    if (cd "$ROOT/$path" && bash -c "$prep"); then
-        ready+=("$path")
-    else
-        broken+=("$path — склонирован, но подготовка не прошла: cd $path && $prep")
-    fi
+    ready+=("$path")
 done
 
 echo "=== Сборщик ==="
@@ -178,31 +152,12 @@ ${folders}
 }
 EOF
 
-# Форма — та же, что у кузниц: JDK «25» IntelliJ находит в образе сама, Maven — из pom.xml, без перевода строки в конце.
-if [ ! -f "$ROOT/.idea/misc.xml" ]; then
-    mkdir -p "$ROOT/.idea"
-    # $PROJECT_DIR$ — переменная IntelliJ, а не оболочки: одинарные кавычки нарочно.
-    # shellcheck disable=SC2016
-    printf '%s' '<?xml version="1.0" encoding="UTF-8"?>
-<project version="4">
-  <component name="ExternalStorageConfigurationManager" enabled="true" />
-  <component name="MavenProjectsManager">
-    <option name="originalFiles">
-      <list>
-        <option value="$PROJECT_DIR$/pom.xml" />
-      </list>
-    </option>
-  </component>
-  <component name="ProjectRootManager" version="2" languageLevel="JDK_25" default="true" project-jdk-name="25" project-jdk-type="JavaSDK" />
-</project>' > "$ROOT/.idea/misc.xml"
-    echo "  записан .idea/misc.xml"
-fi
-
 echo "=== Итог ==="
-for path in "${ready[@]+"${ready[@]}"}"; do echo "✓ $path — готов"; done
+for path in "${ready[@]+"${ready[@]}"}"; do echo "✓ $path"; done
 for line in "${broken[@]+"${broken[@]}"}"; do echo "✗ $line"; done
 echo
 echo "IntelliJ IDEA: проект — корень репозитория, кузни — модули Maven (pom.xml)."
+echo "Первая сборка кузни — ./mvnw compile из её папки — дольше обычной: скачиваются зависимости."
 echo "VS Code: File → Open Workspace from File… → hammerhall.code-workspace — папка на проект."
 echo "Задачи и сдача — из папки кузни: cd workshops/<цех>/<кузня>; вход ./hammerhall login — один на все кузни."
 if [ "${#ready[@]}" -gt 0 ] && command -v hammerhall-welcome > /dev/null; then

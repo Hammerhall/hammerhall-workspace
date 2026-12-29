@@ -16,8 +16,8 @@
     "source=hammerhall-home,target=/home/dev/.hammerhall,type=volume",
     "source=hammerhall-m2,target=/home/dev/.m2,type=volume"
   ],
-  // После создания: недостающие проекты из repos.txt клонируются (уже лежащие не трогаются), каждый готовится
-  // своей командой из своего профиля; сборщик Maven и рабочая область VS Code — на все сразу.
+  // После создания: недостающие проекты из repos.txt клонируются (уже лежащие не трогаются), сборщик Maven и рабочая
+  // область VS Code — на все сразу. Ничего не собирается: зависимости приходят, когда кузня понадобилась.
   "postCreateCommand": "bash .devcontainer/hub/prepare.sh",
   // VS Code открывает окно, когда команда выше закончилась (IntelliJ ключ не читает).
   "waitFor": "postCreateCommand",
