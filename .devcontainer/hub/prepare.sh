@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Профиль «Hammerhall Hub»: кузницы и литейные — в одном контейнере, разложены как на hammerhall.io.
 #
-# Профиль зовёт скрипт после создания контейнера; из корня репозитория его зовёт и ./hammerhall open:
-#     bash .devcontainer/hub/prepare.sh                     с чего начинают: строки списка с пометкой start
-#     bash .devcontainer/hub/prepare.sh spring-web-forge    ещё одна кузня по имени; all — все из списка
+# Скрипт зовёт ./hammerhall open, а после создания контейнера — on-create.sh:
+#     bash .devcontainer/hub/prepare.sh                     ничего не скачивает: собрать общий проект из того, что лежит
+#     bash .devcontainer/hub/prepare.sh spring-web-forge    скачать кузню по имени; all — все из списка
 #
-# Остальное не скачивается, пока не понадобилось: редактор ждёт конца этого скрипта, а потом разбирает каждую кузню.
+# Кузни не скачиваются, пока человек их не выбрал: редактор ждёт конца этого скрипта, а потом разбирает каждую кузню.
 #
 # 1. Проекты — по списку repos.txt: путь (workshops/<цех>/<кузня> или foundries/<серия>/<литейная>) и адрес открытого
 #    репозитория. Папки нет — git clone; клон идёт во временную папку и только потом получает настоящее имя: оборванный
@@ -60,14 +60,13 @@ write_if_changed() {
 
 paths=()
 urls=()
-marks=()
 while IFS= read -r raw || [ -n "$raw" ]; do
     raw="${raw%$'\r'}"
     [ -n "${raw//[[:space:]]/}" ] || continue
     case "${raw#"${raw%%[![:space:]]*}"}" in '#'*) continue ;; esac
-    read -r path url mark extra <<< "$raw"
-    if [ -z "${url:-}" ] || [ -n "${extra:-}" ] || { [ -n "${mark:-}" ] && [ "$mark" != start ]; }; then
-        echo "⚠ строка списка не разобрана (нужно: путь адрес, для начальных — ещё start): $raw"
+    read -r path url extra <<< "$raw"
+    if [ -z "${url:-}" ] || [ -n "${extra:-}" ]; then
+        echo "⚠ строка списка не разобрана (нужно: путь адрес): $raw"
         continue
     fi
     if [[ ! "$path" =~ ^(workshops|foundries)/[a-z0-9][a-z0-9-]*/[a-z0-9][a-z0-9-]*$ ]] || [[ ! "$url" =~ ^https:// ]]; then
@@ -76,7 +75,6 @@ while IFS= read -r raw || [ -n "$raw" ]; do
     fi
     paths+=("$path")
     urls+=("$url")
-    marks+=("${mark:-}")
 done < "$LIST"
 
 [ "${#paths[@]}" -gt 0 ] || { echo "⛔ в списке нет ни одного проекта: $LIST"; exit 1; }
@@ -103,14 +101,12 @@ done
 
 ready=()
 broken=()
-later=()
 for i in "${!paths[@]}"; do
     path="${paths[$i]}"
     url="${urls[$i]}"
     if [ "$#" -gt 0 ]; then
         [[ "$wanted" == *" $i "* ]] || continue
-    elif [ "${marks[$i]}" != start ] && [ ! -e "$ROOT/$path" ] && ! former_of "$path" "$url" > /dev/null; then
-        later+=("$(short "$path")")
+    elif [ ! -e "$ROOT/$path" ] && ! former_of "$path" "$url" > /dev/null; then
         continue
     fi
     echo "=== $path ==="
@@ -189,18 +185,13 @@ for path in "${ready[@]+"${ready[@]}"}"; do echo "✓ $path"; done
 for line in "${broken[@]+"${broken[@]}"}"; do echo "✗ $line"; done
 echo
 if [ "$#" -gt 0 ]; then
-    echo "IntelliJ IDEA: вкладка Maven → Reload All Maven Projects (или значок Maven в углу редактора)."
+    echo "IntelliJ IDEA: кузня не появилась в проекте — вкладка Maven → Reload All Maven Projects."
     echo "VS Code: кузня появится в hammerhall.code-workspace сама."
+    echo "Дальше: ./hammerhall pull <код> — взять задачу, ./hammerhall submit <файл> — сдать."
 else
     echo "IntelliJ IDEA: проект — корень репозитория, кузни — модули Maven (pom.xml)."
     echo "VS Code: File → Open Workspace from File… → hammerhall.code-workspace — папка на проект."
-    echo "Команды — отсюда, из корня: ./hammerhall pull <код>, ./hammerhall submit <файл>."
-    if [ "${#later[@]}" -gt 0 ]; then
-        echo "Ещё кузни — когда понадобятся: $(printf '%s, ' "${later[@]}" | sed 's/, $//'). Например: ./hammerhall open ${later[0]}"
-    fi
-    if [ "${#ready[@]}" -gt 0 ] && command -v hammerhall-welcome > /dev/null; then
-        (cd "$ROOT/${ready[0]}" && hammerhall-welcome)
-    fi
+    echo "Начать — в терминале: ./hammerhall login. Хаб покажет, что куплено, и спросит, какие кузни скачать."
 fi
 if [ "${#broken[@]}" -gt 0 ]; then
     echo

@@ -1,6 +1,6 @@
 # Что можно открыть в «Hammerhall Hub»: путь и адрес открытого репозитория — через пробел.
-# Пометка start в конце строки — кузня скачивается сразу, при создании контейнера. Без неё — когда понадобилась:
-#   ./hammerhall open spring-web-forge
+# Сам по себе хаб ничего не скачивает: ./hammerhall login покажет, что куплено, и спросит, что скачать;
+# по имени — ./hammerhall open spring-web-forge.
 #
 # Раскладка — как на hammerhall.io: по цехам. Папка кузни зовётся так же, как её проект на GitHub и в Maven,
 # (project-stream-forge): тогда IntelliJ IDEA показывает одно имя, без второго в скобках.
@@ -9,7 +9,7 @@
 #
 # Здесь только кузни на чистой Java. Кузни, которым нужна база или брокер сообщений, открываются своим профилем.
 # Уже лежащий проект не трогается и не удаляется — его папку удаляют руками.
-workshops/flow/project-stream-forge https://github.com/Hammerhall/project-stream-forge start
+workshops/flow/project-stream-forge https://github.com/Hammerhall/project-stream-forge
 workshops/spring/project-spring-context-forge https://github.com/Hammerhall/project-spring-context-forge
 workshops/spring/project-spring-web-forge https://github.com/Hammerhall/project-spring-web-forge
 workshops/agents/project-agent-harness-forge https://github.com/Hammerhall/project-agent-harness-forge

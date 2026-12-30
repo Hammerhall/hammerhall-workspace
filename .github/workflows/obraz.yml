@@ -204,7 +204,7 @@ jobs:
           persist-credentials: false
 
       - name: Скрипты хаба (shellcheck)
-        run: shellcheck --version && shellcheck .devcontainer/hub/prepare.sh hammerhall
+        run: shellcheck --version && shellcheck .devcontainer/hub/prepare.sh .devcontainer/hub/on-create.sh hammerhall
 
       - name: Node для devcontainers/cli
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -218,7 +218,7 @@ jobs:
           if [ "${GOT}" != "${DEVCONTAINERS_CLI_INTEGRITY}" ]; then echo "::error::integrity @devcontainers/cli не совпала: ${GOT}"; exit 1; fi
           echo "${RUNNER_TEMP}/dc/node_modules/.bin" >> "$GITHUB_PATH"
 
-      # Подготовка — postCreateCommand профиля: начальная кузня не склонировалась — up красный.
+      # Подготовка — postCreateCommand профиля: упала — up красный.
       - name: Поднять контейнер по .devcontainer/hub
         run: devcontainer up --workspace-folder . --config "${CONFIG}"
 
@@ -230,15 +230,15 @@ jobs:
             set -euo pipefail
             git config --global --add safe.directory "$PWD"
             test "$(id -un)" = dev
-            # Сразу — только начальная кузня, и ею уже можно пользоваться из корня.
-            test "$(ls -d workshops/*/*)" = "$(grep -E " start$" .devcontainer/hub/repos.txt | cut -d" " -f1)"
+            # Сразу — ни одной кузни и ни одного скачанного файла; общий проект и приветствие на месте.
+            test ! -e workshops && test ! -e .hammerhall && test -f pom.xml
+            test "$(grep -c "# hammerhall-hub" ~/.bashrc)" = 1
             ./hammerhall
             ./hammerhall version
-            if ./hammerhall spring-web-forge version; then echo "закрытая кузня ответила"; exit 1; fi
-            # Чистый старт: сейчас здесь скачанный клиент — убрать, дальше проверяется, что подготовка его не качает.
-            rm workshops/*/*/.hammerhall/cli-*.jar
+            if ./hammerhall submit MovCode0001; then echo "сдача без кузни прошла"; exit 1; fi
+            if ./hammerhall spring-web-forge version; then echo "нескачанная кузня ответила"; exit 1; fi
             ./hammerhall open spring-web
-            test "$(ls -d workshops/*/* | wc -l)" = 2
+            test "$(ls -d workshops/*/* | wc -l)" = 1
             if ./hammerhall open net-takoj; then echo "несуществующая кузня открылась"; exit 1; fi
             ./hammerhall open all
             if ./hammerhall pull AucCode0001; then echo "pull без имени кузни не должен угадывать"; exit 1; fi
@@ -249,7 +249,7 @@ jobs:
               grep -m 1 "<artifactId>" "$d/pom.xml" | grep -q "<artifactId>$(basename "$d")</artifactId>"
             done
             grep -q "Spring · Spring Web Forge" hammerhall.code-workspace
-            # Подготовка ничего не собирает и не качает заранее; что кузни собираются — проверяется здесь.
+            # Хаб ничего не собирает заранее, а клиент — один на всех; что кузни собираются — проверяется здесь.
             test -z "$(find workshops -maxdepth 4 \( -name target -o -name "cli-*.jar" \))"
             git ls-files --error-unmatch .idea/misc.xml > /dev/null
             # Имя — то, которым IntelliJ IDEA сама зовёт JDK образа: по «25» в контейнере она его не находит (2026.3).

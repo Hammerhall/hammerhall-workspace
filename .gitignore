@@ -4,6 +4,8 @@
 /foundries/
 /pom.xml
 /hammerhall.code-workspace
+# Клиент Hammerhall: скачивается первой командой.
+/.hammerhall/
 # Файлы IDE — личные, кроме одного: misc.xml (JDK 25 и Maven) IntelliJ IDEA должна увидеть, как только открыла проект.
 /.idea/*
 !/.idea/misc.xml

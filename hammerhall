@@ -1,18 +1,23 @@
 #!/usr/bin/env bash
 # Hammerhall Hub: одна команда на все кузни — из корня этого проекта.
 #
-#   ./hammerhall                                    какие кузни есть и какие уже открыты
-#   ./hammerhall open spring-web-forge              скачать ещё одну (open all — все)
-#   ./hammerhall login                              вход — один на все кузни
+#   ./hammerhall login                              вход; потом — что куплено и какие кузни скачать
+#   ./hammerhall open                               тот же выбор ещё раз
+#   ./hammerhall open spring-web-forge              скачать кузню по имени (open all — все)
 #   ./hammerhall submit MovCode0001                 сдать: кузня находится по файлу
 #   ./hammerhall spring-web-forge pull AucCode0002  когда открыто несколько — с именем кузни
+#   ./hammerhall                                    какие кузни открыты и эта справка
 #
-# Сам ничего не проверяет и не отправляет: находит папку кузни и зовёт её ./hammerhall — тот же, что и без хаба.
+# Сам ничего не проверяет и не отправляет: находит папку кузни и зовёт в ней клиент Hammerhall — тот же, что и без хаба.
+# Клиент скачивается один раз на весь хаб, при первой команде, и сверяется с опубликованной суммой.
 # Список кузен — .devcontainer/hub/repos.txt.
 set -u
 
+VERSION="0.4.0"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 HUB="$ROOT/.devcontainer/hub"
+JAR="$ROOT/.hammerhall/cli-$VERSION.jar"
+URL="https://github.com/Hammerhall/hammerhall-cli/releases/download/v$VERSION/cli-$VERSION.jar"
 
 all=()
 opened=()
@@ -38,6 +43,68 @@ path_of() {
 
 is_open() { [ -f "$ROOT/$1/.hammerhall/forge" ]; }
 
+names() { local path out=""; for path in "$@"; do out+=", $(short "$path")"; done; printf '%s' "${out#, }"; }
+
+# ---------- клиент ----------
+
+fetch() {
+    if command -v curl > /dev/null 2>&1; then
+        curl -fsSL -o "$2" "$1"
+    elif command -v wget > /dev/null 2>&1; then
+        wget -q -O "$2" "$1"
+    else
+        echo "Нужен curl или wget." >&2
+        return 2
+    fi
+}
+
+sha256_of() {
+    if command -v sha256sum > /dev/null 2>&1; then
+        sha256sum "$1" | cut -c1-64
+    elif command -v shasum > /dev/null 2>&1; then
+        shasum -a 256 "$1" | cut -c1-64
+    else
+        openssl dgst -sha256 -r "$1" | cut -c1-64
+    fi
+}
+
+# Клиент на месте? Нет — скачать во временный файл, сверить сумму и только потом дать настоящее имя.
+client() {
+    if ! command -v java > /dev/null 2>&1; then
+        echo "Нужна Java 25: в контейнере хаба она есть, без контейнера её нужно поставить." >&2
+        return 1
+    fi
+    [ ! -f "$JAR" ] || return 0
+    echo "Загружаю клиент $VERSION…" >&2
+    local part="$JAR.part" want got
+    mkdir -p "$(dirname "$JAR")"
+    if ! fetch "$URL" "$part" || ! want="$(fetch "$URL.sha256" - | head -c 64 | tr 'A-F' 'a-f')"; then
+        rm -f "$part"
+        echo "Не удалось скачать клиент — проверьте связь: $URL" >&2
+        return 1
+    fi
+    got="$(sha256_of "$part")"
+    if [[ ! "$want" =~ ^[0-9a-f]{64}$ ]] || [ "$got" != "$want" ]; then
+        rm -f "$part"
+        echo "Скачанный клиент не совпал с опубликованной суммой — файл удалён, запускать не буду." >&2
+        echo "Повторите позже. Не проходит — напишите нам: это может быть подмена по дороге." >&2
+        return 1
+    fi
+    find "$(dirname "$JAR")" -maxdepth 1 -name 'cli-*.jar' -delete 2> /dev/null
+    mv "$part" "$JAR"
+}
+
+# Позвать клиент в папке кузни (или в корне, если кузня не нужна).
+call() {
+    local dir="$1"
+    shift
+    client || exit 2
+    cd "$ROOT/$dir" || exit 2
+    exec java -jar "$JAR" "$@"
+}
+
+# ---------- что показать ----------
+
 show() {
     local path
     echo "Кузни:"
@@ -45,22 +112,129 @@ show() {
         if is_open "$path"; then
             printf '  ✓ %-24s %s\n' "$(short "$path")" "$path"
         else
-            printf '  · %-24s %s\n' "$(short "$path")" "открыть: ./hammerhall open $(short "$path")"
+            printf '  · %-24s %s\n' "$(short "$path")" "скачать: ./hammerhall open $(short "$path")"
         fi
     done
     echo
-    echo "Вход — ./hammerhall login, задача — ./hammerhall pull <код>, решение — ./hammerhall submit <файл>."
+    echo "Что куплено и что скачать — ./hammerhall open, вход — ./hammerhall login."
+    echo "Задача — ./hammerhall pull <код>, решение — ./hammerhall submit <файл>."
     if [ "${#opened[@]}" -gt 1 ]; then
         echo "Открыто несколько кузен: у pull имя кузни — впереди, ./hammerhall $(short "${opened[0]}") pull <код>."
     fi
 }
 
-# Позвать клиент кузни из её папки.
-call() {
-    local path="$1"
-    shift
-    cd "$ROOT/$path" || exit 2
-    exec bash ./hammerhall "$@"
+# Приветствие в новом терминале: без сети и без Java. Строку в ~/.bashrc контейнера кладёт on-create.sh.
+hello() {
+    [ -t 1 ] || return 0
+    if [ "${#opened[@]}" -gt 0 ]; then
+        echo "Hammerhall Hub · открыто: $(names "${opened[@]}") · справка: ./hammerhall"
+        return 0
+    fi
+    echo
+    echo "Hammerhall Hub готов. Кузен в нём пока нет — начните со входа:"
+    echo
+    echo "    ./hammerhall login"
+    echo
+    echo "Дальше хаб покажет, что у вас куплено, и спросит, какие кузни скачать."
+    echo "Посмотреть без входа, где есть бесплатные задачи: ./hammerhall open"
+    echo
+}
+
+# Что куплено и где есть бесплатное — от платформы; номера — только у кузен, которые умеет хаб.
+menu() {
+    local rows kind id name note path guest="" mine="" free="" elsewhere="" choice=() line answer word pick picked n
+    client || exit 2
+    rows="$(cd "$ROOT" && java -jar "$JAR" forges --plain)" || {
+        echo "Список с платформы не получен. Скачать кузню можно и так, по имени:" >&2
+        for path in "${all[@]}"; do is_open "$path" || echo "  ./hammerhall open $(short "$path")" >&2; done
+        exit 3
+    }
+    while IFS=$'\t' read -r kind id name note; do
+        case "$kind" in
+            guest) guest=1 && continue ;;
+            mine | free) ;;
+            *) [ -z "$kind" ] || echo "$kind" >&2 && continue ;;
+        esac
+        if path="$(path_of "$id")"; then
+            choice+=("$path")
+            line="$(printf '  %2d  %-24s %s' "${#choice[@]}" "$name" "$note")"
+            if is_open "$path"; then line+=" · уже открыта"; fi
+            if [ "$kind" = mine ]; then mine+="$line"$'\n'; else free+="$line"$'\n'; fi
+        elif [ "$kind" = mine ]; then
+            elsewhere+="      $name — $note"$'\n'
+        fi
+    done <<< "$rows"
+
+    echo
+    if [ -n "$mine" ]; then
+        echo "Куплено:"
+        printf '%s' "$mine"
+    elif [ -n "$guest" ]; then
+        echo "Что у вас куплено, видно после входа: ./hammerhall login"
+    else
+        echo "Подписок на кузни хаба пока нет."
+    fi
+    if [ -n "$free" ]; then
+        echo
+        echo "Есть бесплатные задачи:"
+        printf '%s' "$free"
+    fi
+    if [ -n "$elsewhere" ]; then
+        echo
+        echo "Куплено, но в хаб пока не входит — открывается своим контейнером:"
+        printf '%s' "$elsewhere"
+    fi
+    echo
+    [ "${#choice[@]}" -gt 0 ] || exit 0
+
+    first=""
+    for path in "${choice[@]}"; do
+        if ! is_open "$path"; then first="$path" && break; fi
+    done
+    if [ -z "$first" ]; then
+        echo "Все они уже открыты."
+        exit 0
+    fi
+    if [ ! -t 0 ] || [ ! -t 1 ]; then
+        echo "Скачать: ./hammerhall open $(short "$first")"
+        exit 0
+    fi
+
+    while true; do
+        if [ "${#opened[@]}" -eq 0 ]; then
+            printf 'Какие скачать? Номера через пробел, «все», Enter — %s: ' "$(short "$first")"
+        else
+            printf 'Какие скачать? Номера через пробел, «все», Enter — ничего: '
+        fi
+        read -r answer || { echo && exit 0; }
+        picked=()
+        if [ -z "${answer//[[:space:]]/}" ]; then
+            [ "${#opened[@]}" -eq 0 ] || exit 0
+            picked=("$(short "$first")")
+        fi
+        n=""
+        read -r -a words <<< "${answer//,/ }"
+        for word in "${words[@]+"${words[@]}"}"; do
+            case "$word" in
+                все | Все | ВСЕ | all)
+                    for path in "${choice[@]}"; do picked+=("$(short "$path")"); done
+                    ;;
+                *[!0-9]*)
+                    if pick="$(path_of "$word")"; then picked+=("$(short "$pick")"); else n="$word"; fi
+                    ;;
+                *)
+                    if [ "${#word}" -le 3 ] && [ "$((10#$word))" -ge 1 ] && [ "$((10#$word))" -le "${#choice[@]}" ]; then
+                        picked+=("$(short "${choice[$((10#$word - 1))]}")")
+                    else
+                        n="$word"
+                    fi
+                    ;;
+            esac
+        done
+        if [ -z "$n" ] && [ "${#picked[@]}" -gt 0 ]; then break; fi
+        echo "Нет такого номера или кузни: ${n:-$answer}"
+    done
+    exec bash "$HUB/prepare.sh" "${picked[@]}"
 }
 
 # Несколько кузен, а какая нужна — не ясно: сказать, как написать.
@@ -72,24 +246,39 @@ which_one() {
     exit 2
 }
 
+# ---------- команды ----------
+
 case "${1:-}" in
     '' | list | help | -h | --help)
         show
         exit 0
         ;;
+    hello)
+        hello
+        exit 0
+        ;;
     open)
         shift
-        if [ "$#" -eq 0 ]; then
-            show
-            exit 0
-        fi
+        [ "$#" -gt 0 ] || menu
         exec bash "$HUB/prepare.sh" "$@"
+        ;;
+    login)
+        (call . "$@") || exit "$?"
+        if [ "${#opened[@]}" -eq 0 ] && [ -t 0 ] && [ -t 1 ]; then menu; fi
+        exit 0
+        ;;
+    logout | version | --version | forges) call . "$@" ;;
+    update)
+        rm -f "$ROOT"/.hammerhall/cli-*.jar
+        client || exit 2
+        echo "Клиент $VERSION скачан заново."
+        exit 0
         ;;
 esac
 
 if path="$(path_of "$1")"; then
     if ! is_open "$path"; then
-        echo "Кузня $(short "$path") ещё не открыта: ./hammerhall open $(short "$path")" >&2
+        echo "Кузня $(short "$path") ещё не скачана: ./hammerhall open $(short "$path")" >&2
         exit 2
     fi
     shift
@@ -97,7 +286,8 @@ if path="$(path_of "$1")"; then
 fi
 
 if [ "${#opened[@]}" -eq 0 ]; then
-    echo "Ни одна кузня не открыта. Начать: ./hammerhall open stream-forge" >&2
+    if [ "$1" = profile ]; then call . "$@"; fi
+    echo "Кузен в хабе пока нет. Выбрать: ./hammerhall open" >&2
     exit 2
 fi
 if [ "${#opened[@]}" -eq 1 ]; then
@@ -141,8 +331,6 @@ case "$1" in
         esac
         ;;
     pull) which_one "Открыто несколько кузен, а коды задач у них повторяются." "$@" ;;
-    update)
-        for path in "${opened[@]}"; do (call "$path" update) || exit 2; done
-        ;;
-    *) call "${opened[0]}" "$@" ;;
+    # Профиль без имени — сводка по всем кузням: из корня её и показывает клиент.
+    *) call . "$@" ;;
 esac
