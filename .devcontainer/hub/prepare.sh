@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 # Профиль «Hammerhall Hub»: кузницы и литейные — в одном контейнере, разложены как на hammerhall.io.
 #
-# Профиль зовёт скрипт после создания контейнера; повторить можно руками, из корня репозитория:
-#     bash .devcontainer/hub/prepare.sh
+# Профиль зовёт скрипт после создания контейнера; из корня репозитория его зовёт и ./hammerhall open:
+#     bash .devcontainer/hub/prepare.sh                     с чего начинают: строки списка с пометкой start
+#     bash .devcontainer/hub/prepare.sh spring-web-forge    ещё одна кузня по имени; all — все из списка
+#
+# Остальное не скачивается, пока не понадобилось: редактор ждёт конца этого скрипта, а потом разбирает каждую кузню.
 #
 # 1. Проекты — по списку repos.txt: путь (workshops/<цех>/<кузня> или foundries/<серия>/<литейная>) и адрес открытого
 #    репозитория. Папки нет — git clone; клон идёт во временную папку и только потом получает настоящее имя: оборванный
@@ -57,13 +60,14 @@ write_if_changed() {
 
 paths=()
 urls=()
+marks=()
 while IFS= read -r raw || [ -n "$raw" ]; do
     raw="${raw%$'\r'}"
     [ -n "${raw//[[:space:]]/}" ] || continue
     case "${raw#"${raw%%[![:space:]]*}"}" in '#'*) continue ;; esac
-    read -r path url extra <<< "$raw"
-    if [ -z "${url:-}" ] || [ -n "${extra:-}" ]; then
-        echo "⚠ строка списка не разобрана (нужно: путь адрес): $raw"
+    read -r path url mark extra <<< "$raw"
+    if [ -z "${url:-}" ] || [ -n "${extra:-}" ] || { [ -n "${mark:-}" ] && [ "$mark" != start ]; }; then
+        echo "⚠ строка списка не разобрана (нужно: путь адрес, для начальных — ещё start): $raw"
         continue
     fi
     if [[ ! "$path" =~ ^(workshops|foundries)/[a-z0-9][a-z0-9-]*/[a-z0-9][a-z0-9-]*$ ]] || [[ ! "$url" =~ ^https:// ]]; then
@@ -72,15 +76,43 @@ while IFS= read -r raw || [ -n "$raw" ]; do
     fi
     paths+=("$path")
     urls+=("$url")
+    marks+=("${mark:-}")
 done < "$LIST"
 
 [ "${#paths[@]}" -gt 0 ] || { echo "⛔ в списке нет ни одного проекта: $LIST"; exit 1; }
 
+# spring-web, spring-web-forge и project-spring-web-forge — одна и та же кузня.
+short() { local name="${1##*/}"; printf '%s' "${name#project-}"; }
+wanted=" "
+for name in "$@"; do
+    name="${name#project-}"
+    hit=""
+    for i in "${!paths[@]}"; do
+        this="$(short "${paths[$i]}")"
+        if [ "$name" = all ] || [ "$this" = "$name" ] || [ "$this" = "$name-forge" ]; then
+            wanted+="$i "
+            hit=1
+        fi
+    done
+    if [ -z "$hit" ]; then
+        echo "⛔ нет такой кузни: $name. Есть:"
+        for path in "${paths[@]}"; do echo "  $(short "$path")"; done
+        exit 2
+    fi
+done
+
 ready=()
 broken=()
+later=()
 for i in "${!paths[@]}"; do
     path="${paths[$i]}"
     url="${urls[$i]}"
+    if [ "$#" -gt 0 ]; then
+        [[ "$wanted" == *" $i "* ]] || continue
+    elif [ "${marks[$i]}" != start ] && [ ! -e "$ROOT/$path" ] && ! former_of "$path" "$url" > /dev/null; then
+        later+=("$(short "$path")")
+        continue
+    fi
     echo "=== $path ==="
     if [ ! -e "$ROOT/$path" ] && old="$(former_of "$path" "$url")" && mv "$ROOT/$old" "$ROOT/$path"; then
         echo "  папка переименована: $old → $(basename "$path"), содержимое прежнее"
@@ -128,7 +160,7 @@ write_if_changed "$ROOT/pom.xml" <<EOF
 <!--
   Сборщик профиля «Hammerhall Hub»: все проекты контейнера — одним проектом в IntelliJ IDEA.
   Файл пишет .devcontainer/hub/prepare.sh по списку repos.txt; руками не правится, в git не идёт.
-  Собирать и сдавать — из папки кузни: cd workshops/<цех>/<кузня>, ./mvnw compile, ./hammerhall submit <файл>.
+  Сдавать — отсюда: ./hammerhall submit <файл>. Собирать — из папки кузни: cd workshops/<цех>/<кузня>, ./mvnw compile.
 -->
 <project xmlns="http://maven.apache.org/POM/4.0.0"
          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
@@ -156,15 +188,22 @@ echo "=== Итог ==="
 for path in "${ready[@]+"${ready[@]}"}"; do echo "✓ $path"; done
 for line in "${broken[@]+"${broken[@]}"}"; do echo "✗ $line"; done
 echo
-echo "IntelliJ IDEA: проект — корень репозитория, кузни — модули Maven (pom.xml)."
-echo "Первая сборка кузни — ./mvnw compile из её папки — дольше обычной: скачиваются зависимости."
-echo "VS Code: File → Open Workspace from File… → hammerhall.code-workspace — папка на проект."
-echo "Задачи и сдача — из папки кузни: cd workshops/<цех>/<кузня>; вход ./hammerhall login — один на все кузни."
-if [ "${#ready[@]}" -gt 0 ] && command -v hammerhall-welcome > /dev/null; then
-    (cd "$ROOT/${ready[0]}" && hammerhall-welcome)
+if [ "$#" -gt 0 ]; then
+    echo "IntelliJ IDEA: вкладка Maven → Reload All Maven Projects (или значок Maven в углу редактора)."
+    echo "VS Code: кузня появится в hammerhall.code-workspace сама."
+else
+    echo "IntelliJ IDEA: проект — корень репозитория, кузни — модули Maven (pom.xml)."
+    echo "VS Code: File → Open Workspace from File… → hammerhall.code-workspace — папка на проект."
+    echo "Команды — отсюда, из корня: ./hammerhall pull <код>, ./hammerhall submit <файл>."
+    if [ "${#later[@]}" -gt 0 ]; then
+        echo "Ещё кузни — когда понадобятся: $(printf '%s, ' "${later[@]}" | sed 's/, $//'). Например: ./hammerhall open ${later[0]}"
+    fi
+    if [ "${#ready[@]}" -gt 0 ] && command -v hammerhall-welcome > /dev/null; then
+        (cd "$ROOT/${ready[0]}" && hammerhall-welcome)
+    fi
 fi
 if [ "${#broken[@]}" -gt 0 ]; then
     echo
-    echo "Не всё готово. Когда причина устранена — ещё раз: bash .devcontainer/hub/prepare.sh"
+    echo "Не всё готово. Когда причина устранена — ещё раз: bash .devcontainer/hub/prepare.sh${*:+ $*}"
     exit 1
 fi
