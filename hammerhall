@@ -1,0 +1,148 @@
+#!/usr/bin/env bash
+# Hammerhall Hub: одна команда на все кузни — из корня этого проекта.
+#
+#   ./hammerhall                                    какие кузни есть и какие уже открыты
+#   ./hammerhall open spring-web-forge              скачать ещё одну (open all — все)
+#   ./hammerhall login                              вход — один на все кузни
+#   ./hammerhall submit MovCode0001                 сдать: кузня находится по файлу
+#   ./hammerhall spring-web-forge pull AucCode0002  когда открыто несколько — с именем кузни
+#
+# Сам ничего не проверяет и не отправляет: находит папку кузни и зовёт её ./hammerhall — тот же, что и без хаба.
+# Список кузен — .devcontainer/hub/repos.txt.
+set -u
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+HUB="$ROOT/.devcontainer/hub"
+
+all=()
+opened=()
+while IFS= read -r path; do
+    all+=("$path")
+    if [ -f "$ROOT/$path/.hammerhall/forge" ]; then opened+=("$path"); fi
+done < <(grep -oE '^(workshops|foundries)/[a-z0-9-]+/[a-z0-9-]+' "$HUB/repos.txt")
+
+# workshops/spring/project-spring-web-forge → spring-web-forge
+short() { local name="${1##*/}"; printf '%s' "${name#project-}"; }
+
+# Имя, как его пишут: spring-web, spring-web-forge, project-spring-web-forge → путь из списка.
+path_of() {
+    local want="${1#project-}" path
+    for path in "${all[@]+"${all[@]}"}"; do
+        if [ "$(short "$path")" = "$want" ] || [ "$(short "$path")" = "$want-forge" ]; then
+            printf '%s' "$path"
+            return 0
+        fi
+    done
+    return 1
+}
+
+is_open() { [ -f "$ROOT/$1/.hammerhall/forge" ]; }
+
+show() {
+    local path
+    echo "Кузни:"
+    for path in "${all[@]+"${all[@]}"}"; do
+        if is_open "$path"; then
+            printf '  ✓ %-24s %s\n' "$(short "$path")" "$path"
+        else
+            printf '  · %-24s %s\n' "$(short "$path")" "открыть: ./hammerhall open $(short "$path")"
+        fi
+    done
+    echo
+    echo "Вход — ./hammerhall login, задача — ./hammerhall pull <код>, решение — ./hammerhall submit <файл>."
+    if [ "${#opened[@]}" -gt 1 ]; then
+        echo "Открыто несколько кузен: у pull имя кузни — впереди, ./hammerhall $(short "${opened[0]}") pull <код>."
+    fi
+}
+
+# Позвать клиент кузни из её папки.
+call() {
+    local path="$1"
+    shift
+    cd "$ROOT/$path" || exit 2
+    exec bash ./hammerhall "$@"
+}
+
+# Несколько кузен, а какая нужна — не ясно: сказать, как написать.
+which_one() {
+    local why="$1" path
+    shift
+    echo "$why Нужно имя кузни:" >&2
+    for path in "${opened[@]}"; do echo "  ./hammerhall $(short "$path") $*" >&2; done
+    exit 2
+}
+
+case "${1:-}" in
+    '' | list | help | -h | --help)
+        show
+        exit 0
+        ;;
+    open)
+        shift
+        if [ "$#" -eq 0 ]; then
+            show
+            exit 0
+        fi
+        exec bash "$HUB/prepare.sh" "$@"
+        ;;
+esac
+
+if path="$(path_of "$1")"; then
+    if ! is_open "$path"; then
+        echo "Кузня $(short "$path") ещё не открыта: ./hammerhall open $(short "$path")" >&2
+        exit 2
+    fi
+    shift
+    call "$path" "$@"
+fi
+
+if [ "${#opened[@]}" -eq 0 ]; then
+    echo "Ни одна кузня не открыта. Начать: ./hammerhall open stream-forge" >&2
+    exit 2
+fi
+if [ "${#opened[@]}" -eq 1 ]; then
+    only="${opened[0]}"
+    args=()
+    for arg in "$@"; do args+=("${arg#"$only/"}"); done
+    call "$only" "${args[@]}"
+fi
+
+case "$1" in
+    submit)
+        file=""
+        for arg in "${@:2}"; do
+            case "$arg" in -*) ;; *) file="$arg" && break ;; esac
+        done
+        [ -n "$file" ] || call "${opened[0]}" "$@"
+        # Путь от корня хаба называет кузню сам.
+        for path in "${opened[@]}"; do
+            if [ "${file#"$path/"}" != "$file" ]; then
+                args=()
+                for arg in "$@"; do args+=("${arg#"$path/"}"); done
+                call "$path" "${args[@]}"
+            fi
+        done
+        name="${file##*/}"
+        name="${name%.java}.java"
+        found=()
+        for path in "${opened[@]}"; do
+            if [ -n "$(find "$ROOT/$path/src" -name "$name" -print -quit 2> /dev/null)" ]; then found+=("$path"); fi
+        done
+        case "${#found[@]}" in
+            1) call "${found[0]}" "$@" ;;
+            0)
+                echo "Файла $name нет ни в одной открытой кузне." >&2
+                exit 2
+                ;;
+            *)
+                opened=("${found[@]}")
+                which_one "Файл $name есть в нескольких кузнях." "$@"
+                ;;
+        esac
+        ;;
+    pull) which_one "Открыто несколько кузен, а коды задач у них повторяются." "$@" ;;
+    update)
+        for path in "${opened[@]}"; do (call "$path" update) || exit 2; done
+        ;;
+    *) call "${opened[0]}" "$@" ;;
+esac

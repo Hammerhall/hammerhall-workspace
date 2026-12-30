@@ -203,8 +203,8 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Скрипт подготовки (shellcheck)
-        run: shellcheck --version && shellcheck .devcontainer/hub/prepare.sh
+      - name: Скрипты хаба (shellcheck)
+        run: shellcheck --version && shellcheck .devcontainer/hub/prepare.sh hammerhall
 
       - name: Node для devcontainers/cli
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -218,7 +218,7 @@ jobs:
           if [ "${GOT}" != "${DEVCONTAINERS_CLI_INTEGRITY}" ]; then echo "::error::integrity @devcontainers/cli не совпала: ${GOT}"; exit 1; fi
           echo "${RUNNER_TEMP}/dc/node_modules/.bin" >> "$GITHUB_PATH"
 
-      # Подготовка — postCreateCommand профиля: не склонировалась хоть одна кузня — up красный.
+      # Подготовка — postCreateCommand профиля: начальная кузня не склонировалась — up красный.
       - name: Поднять контейнер по .devcontainer/hub
         run: devcontainer up --workspace-folder . --config "${CONFIG}"
 
@@ -230,6 +230,18 @@ jobs:
             set -euo pipefail
             git config --global --add safe.directory "$PWD"
             test "$(id -un)" = dev
+            # Сразу — только начальная кузня, и ею уже можно пользоваться из корня.
+            test "$(ls -d workshops/*/*)" = "$(grep -E " start$" .devcontainer/hub/repos.txt | cut -d" " -f1)"
+            ./hammerhall
+            ./hammerhall version
+            if ./hammerhall spring-web-forge version; then echo "закрытая кузня ответила"; exit 1; fi
+            # Чистый старт: сейчас здесь скачанный клиент — убрать, дальше проверяется, что подготовка его не качает.
+            rm workshops/*/*/.hammerhall/cli-*.jar
+            ./hammerhall open spring-web
+            test "$(ls -d workshops/*/* | wc -l)" = 2
+            if ./hammerhall open net-takoj; then echo "несуществующая кузня открылась"; exit 1; fi
+            ./hammerhall open all
+            if ./hammerhall pull AucCode0001; then echo "pull без имени кузни не должен угадывать"; exit 1; fi
             for d in $(grep -oE "^(workshops|foundries)/[^ ]+" .devcontainer/hub/repos.txt); do
               test -d "$d/.git" && test -f "$d/pom.xml"
               grep -q "<module>$d</module>" pom.xml
@@ -243,7 +255,8 @@ jobs:
             # Имя — то, которым IntelliJ IDEA сама зовёт JDK образа: по «25» в контейнере она его не находит (2026.3).
             grep -q "project-jdk-name=\"temurin-25\"" .idea/misc.xml
             for d in $(grep -oE "^(workshops|foundries)/[^ ]+" .devcontainer/hub/repos.txt); do
-              (cd "$d" && ./hammerhall version && ./mvnw -B -q compile)
+              ./hammerhall "$(basename "$d")" version
+              (cd "$d" && ./mvnw -B -q compile)
             done
             # Прежнее короткое имя: папка переименована, правка внутри цела, второго клона нет.
             mv workshops/flow/project-stream-forge workshops/flow/stream-forge
