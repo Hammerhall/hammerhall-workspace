@@ -240,6 +240,8 @@ jobs:
             # Подготовка ничего не собирает и не качает заранее; что кузни собираются — проверяется здесь.
             test -z "$(find workshops -maxdepth 4 \( -name target -o -name "cli-*.jar" \))"
             git ls-files --error-unmatch .idea/misc.xml > /dev/null
+            # Имя — то, которым IntelliJ IDEA сама зовёт JDK образа: по «25» в контейнере она его не находит (2026.3).
+            grep -q "project-jdk-name=\"temurin-25\"" .idea/misc.xml
             for d in $(grep -oE "^(workshops|foundries)/[^ ]+" .devcontainer/hub/repos.txt); do
               (cd "$d" && ./hammerhall version && ./mvnw -B -q compile)
             done
